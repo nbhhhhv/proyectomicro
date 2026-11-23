@@ -1,0 +1,22 @@
+# Secretos locales
+.env
+
+# Backend (.NET)
+bin/
+obj/
+.vs/
+storage/
+data/
+
+# Frontend (Node)
+node_modules/
+dist/
+
+# Editores / sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Imágenes de Docker exportadas (pesan ~1 GB)
+imagenes/

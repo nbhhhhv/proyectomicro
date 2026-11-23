@@ -1,0 +1,82 @@
+# Estructura (todo junto en una carpeta, por ejemplo en la memoria USB):
+#
+#   proyecto/
+#   ├── docker-compose.yml
+#   ├── .env.example                  (opcional: copiar a .env para cambiar contraseñas)
+#   ├── MicroserviciosProyectoApi/    (backend .NET, con su Dockerfile)
+#   └── MicroserviciosProyectoApp/    (frontend React, con su Dockerfile)
+#
+# Para levantar TODO (base de datos + API + frontend):
+#
+#   docker compose up
+#
+# Luego abre:  http://localhost:5173   (aplicación)
+#              http://localhost:5000/scalar   (documentación de la API)
+#
+# TODO queda dentro de la carpeta del proyecto (la USB):
+#   ./data/mysql    -> base de datos
+#   ./data/storage  -> archivos subidos
+#   ./imagenes      -> imágenes de Docker guardadas para uso sin internet (ver README)
+
+services:
+  db:
+    image: mysql:8.4
+    container_name: repo_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_pass_cambiala}
+      MYSQL_DATABASE: repositorio
+      MYSQL_USER: repo_user
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-repo_pass_cambiala}
+    volumes:
+      - ./data/mysql:/var/lib/mysql     # base de datos guardada en la USB
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  api:
+    build:
+      context: ./MicroserviciosProyectoApi
+      args:
+        DOTNET_VERSION: ${DOTNET_VERSION:-10.0}
+    image: repo-api:local
+    container_name: repo_api
+    restart: unless-stopped
+    # Root para poder escribir en la carpeta de la USB sin importar su sistema de archivos.
+    user: "0:0"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5000:8080"
+    environment:
+      # Development habilita la documentación Scalar en http://localhost:5000/scalar
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ConnectionStrings__DefaultConnection: "server=db;port=3306;database=repositorio;user=repo_user;password=${MYSQL_PASSWORD:-repo_pass_cambiala};"
+      JwtSettings__Issuer: Compumundohipermegared
+      JwtSettings__Audience: DriveApi
+      JwtSettings__SecretKey: ${JWT_SECRET:-cambia-esta-clave-secreta-de-al-menos-32-caracteres}
+      JwtSettings__AccessTokenDuration: "60"
+      JwtSettings__RefreshTokenDuration: "1440"
+      Cors__Origins: ${CORS_ORIGINS:-http://localhost:5173}
+      Storage__Path: /app/storage
+      SeedAdmin__Email: ${ADMIN_EMAIL:-admin@repositorio.local}
+      SeedAdmin__Password: ${ADMIN_PASSWORD:-Admin12345!}
+    volumes:
+      - ./data/storage:/app/storage     # archivos subidos guardados en la USB
+
+  # Frontend: se compila con Vite y se sirve con nginx. nginx reenvía /api al backend,
+  # así el navegador solo habla con http://localhost:5173 (sin problemas de CORS).
+  app:
+    build:
+      context: ./MicroserviciosProyectoApp
+    image: repo-app:local
+    container_name: repo_app
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "5173:80"
